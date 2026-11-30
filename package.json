@@ -1,0 +1,12 @@
+{
+  "name": "simonlation-stackup-studio",
+  "version": "0.5.0",
+  "private": true,
+  "description": "PCB stackup and impedance studio with a 2D field solver (browser, worker, Node).",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node tests/field_solver_test.js && node tests/impedance_engine_test.js && node tests/engineering_regression.js && node tests/stripline_reference_test.js && node tests/service_worker_v04.js && node tests/static_check.js",
+    "test:browser": "python3 tests/browser_v05.py",
+    "serve": "python3 -m http.server 8080"
+  }
+}

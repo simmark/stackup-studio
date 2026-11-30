@@ -1,5 +1,18 @@
 # SIMONLATION Stackup Studio · Changelog
 
+## 0.5.0-beta (2026-11-30)
+
+- **2D-Feldsolver** (`field-solver.js`): quasistatische Laplace-Lösung auf gradiertem Gitter mit Richardson-Extrapolation. Rechnet Microstrip, Embedded Microstrip, symmetrische und asymmetrische Stripline sowie GCPW, jeweils einzeln und differenziell; unterschiedliche εr je Lage, Lötstoppmaske und Harzfüllung. Geprüft gegen exakte Lösungen (Stripline, gekoppelte Stripline: −0,1 … −0,5 %) und Hammerstad–Jensen/Wheeler (−0,1 … −0,7 %). Läuft im Web Worker; ohne Worker im Hauptthread.
+- **Feldbild** (`field-view.js`): |E| (logarithmisch) oder Potential, Äquipotential- und Feldlinien (Dichte folgt der Oberflächenladung), Gegen- und Gleichtakt, Messwert unter dem Zeiger, PNG-Export. Farbskalen nach dem SIMONLATION-Stil (einfarbig bzw. zweifarbig mit neutraler Mitte).
+- **Strukturerkennung** aus dem Stackup statt manueller Geometrieauswahl. Kupferlagen zwischen Leitung und Referenz werden gemeldet.
+- **Zielsuche** über W, S, G oder W+S im Verhältnis, mit dem Feldsolver verifiziert. **Toleranzen** mit dem Feldsolver (Empfindlichkeiten, Grenzfälle, RSS), jetzt auch für G.
+- **Oberfläche wie im S-Parameter Analyzer:** Tabs (Lagenaufbau · Impedanz & Feld · Toleranzen · Via Fence) statt einer langen Seite, Ergebnis oben mit Kennwert-Kacheln, Materialfarben aus der SIMONLATION-Grünfamilie statt Petrol, durchgehend Deutsch und Englisch.
+- **KiCad-Import:** Lagenfunktionen aus der `(layers …)`-Liste (`power` → Referenzfläche); ohne Flächenlage wird eine übliche Belegung angenommen und gemeldet. Vorher waren alle Lagen „mixed“ und die Impedanz nach dem Import nicht rechenbar.
+- **Für Workbench und KI:** `tools/stackup-cli.js` (rechnen ohne Browser), `SimonlationStudio.registerTab()` als Erweiterungspunkt, `docs/API.md`, `AGENTS.md`, `docs/FREE-PRO.md`, `tests/static_check.js` (Kerne ohne DOM, Offline-Vollständigkeit, keine Fremdanfragen).
+- **Korrekturen:** Die Schnellformel für die differenzielle Stripline liegt bei dicken Leitern und engem Abstand 4–12 % zu hoch (fehlende Flankenkopplung); sie dient jetzt nur noch als Vergleich und die Abweichung wird angezeigt. Referenzwerte im Stripline-Test korrigiert (53,42 → 52,25 Ω).
+- **Tests:** neuer Feldsolver-Test (43 Prüfungen) und Browser-Test über echtes HTTP mit Worker und Offline-Cache (5 Breiten, 75 Prüfungen) ersetzen die bisherigen fünf Browser-Skripte.
+- Cache-Version `simonlation-stackup-v0.5.0`.
+
 ## 0.4.3-beta (2026-11-19)
 
 - **Readable stackup cross-section:** the layer diagram is now drawn in the pixel size of its container instead of a fixed 880 × 430 graphic that was scaled down to 5–6 px text in the side-by-side layout. Labels stay 11–12 px on desktop and phone; thin layers get enough height so names no longer overlap. Image export (SVG/PNG) uses its own fixed 1100 px layout.
