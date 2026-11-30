@@ -1,86 +1,68 @@
-# PCB Impedance Lab · Analytical model specification · v0.4
+# Impedanzmodelle · Stackup Studio 0.5
 
-This file is an **engineering model description**, not a manufacturer/measurement validation report.
+Diese Datei beschreibt, was gerechnet wird und wie gut es geprüft ist. Sie ist kein Fertigungs- oder Messnachweis.
 
-## Calculation scope and units
+## 1 · 2D-Feldsolver (Hauptrechnung, `field-solver.js`)
 
-- Inputs from Stackup: selected copper layer, copper **T**, homogeneous dielectric height **H**, Dk **εr**, declared GND/PWR reference roles. User enters track **W** and edge spacing **S** (all mm). No direct extraction of actual copper polygons is implemented.
-- Output: characteristic impedance Z0 [Ω], optional odd/even modal estimates Zodd/Zeven and Zdiff=2·Zodd, Zcommon=Zeven/2, quasi-static effective permittivity, and baseline delay √εeff/c [ps/mm].
-- All formulas are quasi-static; frequency is intentionally not presented as an input because frequency-dependent dispersion, conductor loss and dielectric loss are not calculated. tan δ remains a stackup property for subsequent solvers.
+**Methode.** Quasistatische TEM-Näherung: Laplace-Gleichung ∇·(ε∇φ) = 0 im Leitungsquerschnitt. Diskretisierung mit Finiten Volumen auf einem gradierten Rechteckgitter; an Dielektrikumsgrenzen ist der Fluss exakt bilanziert. Leiter sind Dirichlet-Knoten, der Gebietsrand ist geerdet und weit entfernt (≥ 14 × Abstand zur Referenz bzw. ≥ 4 × Leitungsbreite). Lösung mit konjugierten Gradienten und unvollständiger Cholesky-Vorkonditionierung.
 
-## Single-ended microstrip
+**Kenngrößen.** Ladung je Leiter aus dem diskreten Gaußschen Satz → Kapazitätsbelag C. Dieselbe Geometrie in Luft → C₀. Dann Z = 1/(c·√(C·C₀)), εeff = C/C₀, L′ = 1/(c²·C₀). Beim Paar werden Gegentakt (+1 V/−1 V) und Gleichtakt (+1 V/+1 V) direkt gelöst: Zdiff = 2·Zodd, Zcommon = Zeven/2. tan δ eff ist energiegewichtet über die Dielektrika.
 
-Uses Hammerstad–Jensen's closed-form homogeneous air impedance and substrate filling factor with the conductor-thickness correction from the Qucs microstrip technical description. Compute normalized width u=W/H, thickness ratio tn=T/H, corrected air width u1 and dielectric width ur. Then:
+**Gitter.** Feinste Zelle an Leiterkanten = kleinste Leitergröße (W, S, G, T, Abstand zur Referenz) / 16; Wachstum 12 % je Zelle. „Normal“ rechnet zusätzlich auf halber Auflösung und extrapoliert C und C₀ (Richardson, erste Ordnung: die Kantensingularität bestimmt den Fehler). Die Differenz beider Gitter wird als „Gitterabhängigkeit“ angezeigt.
 
-- `Z0 = Zair(ur) / √εeff0(ur)`
-- `εeff = εeff0(ur) · [Zair(u1)/Zair(ur)]²`
+**Struktur aus dem Stackup.** Von der Signallage wird nach oben und unten bis zur nächsten Kupferlage mit Funktion GND oder Versorgung gesucht. Annahmen:
+- Kupferlagen dazwischen sind über/unter der Leitung freigeätzt (Warnung in der Oberfläche).
+- Ätzzwischenräume innenliegender Lagen sind mit dem εr des angrenzenden Prepregs gefüllt.
+- Lötstoppmaske auf Außenlagen konform: gleiche Dicke über Substrat, Leiteroberseite und -flanken.
+- Koplanare Masse (GCPW) liegt auf GND-Potential, also über Vias mit der Referenz verbunden.
+- Leiter rechteckig (kein Ätztrapez), Kupfer ideal leitend, εr frequenzunabhängig.
 
-Implementation includes the complete Hammerstad–Jensen a(u), b(εr) filling factor, not the simpler IPC-2141 logarithm alone. It checks 0.01 ≤ W/H ≤ 100 and 1 ≤ εr ≤ 30; warning when T/H > 0.2 or T/W > 0.5. Solder mask and dispersion excluded.
+### Prüfung gegen exakte Lösungen und Formeln (`tests/field_solver_test.js`, Qualität „normal“)
 
-Sources: [Qucs: Single microstrip line](https://qucs.github.io/tech/node75.html), [scikit-rf microstrip numerical implementation](https://scikit-rf.readthedocs.io/en/v1.13.0/_modules/skrf/media/mline.html).
+| Fall | Referenz | Abweichung Feldsolver |
+|---|---|---|
+| Symmetrische Stripline, Dicke 0, W/b = 0,25 / 0,5 / 1 | exakt (konforme Abbildung, Cohn) | −0,39 / −0,54 / −0,36 % |
+| Gekoppelte Stripline, Dicke 0, drei Geometrien | exakt (Cohn), Gegentakt / Gleichtakt | −0,12 … −0,27 % / −0,20 … −0,28 % |
+| Microstrip, Dicke 0, W/H = 0,56 … 5 | Hammerstad–Jensen (Z_Luft 0,01 %, εeff 0,2 %) | −0,46 … −0,65 % (εeff −0,1 … −0,3 %) |
+| Stripline T = 18 / 35 µm | Wheeler mit Dickenkorrektur | −0,1 % |
+| Microstrip T = 35 µm | Hammerstad–Jensen mit Dickenkorrektur | −0,3 % |
+| Dicke gekoppelte Stripline, Gleichtakt | Cohn (dicke Streifen, W/b ≥ 0,35) | +0,5 % |
 
-## Symmetric stripline (since 0.4.2)
+Leiter der Dicke null sind der schwierigste Fall für jedes Gitterverfahren; bei realen Kupferdicken ändert sich das Ergebnis zwischen „normal“ und „fein“ um weniger als 0,1 %.
 
-Uses Wheeler's symmetric stripline expression with finite-thickness width correction (Wadell, *Transmission Line Design Handbook*, §3.5.1), plane-to-plane spacing B = Htop + Hbottom + T:
+## 2 · Schnellformeln (Gegenprobe, `impedance-engine.js`)
 
-- x = T/B, m = 2 / (1 + 2x / (3(1−x)))
-- ΔW/(B−T) = x / (π(1−x)) · [1 − ½ ln((x/(2−x))² + (0.0796x / (W/B + 1.1x))^m)]
-- W' = W/(B−T) + ΔW/(B−T)
-- Z0 = 30/√εr · ln{1 + 4/(πW') · [8/(πW') + √((8/(πW'))² + 6.27)]}
+Unverändert aus 0.4.2: Hammerstad–Jensen (Microstrip), Wheeler (symmetrische Stripline), Cohn mit Wheeler-Dickenskalierung (gekoppelte Stripline), IPC-2141A-Kopplungsfaktor 0,48·e^(−0,96·S/H) (gekoppelte Microstrip). Die Oberfläche zeigt sie neben dem Feldsolver, wo sie anwendbar sind.
 
-Preconditions: real interior conductor with GND/PWR copper directly above and below, |Htop−Hbottom|/mean ≤ 10 % (warning above 2 %), equal Dk on both sides, 0.05 ≤ W/B ≤ 10, T/B ≤ 0.25.
+**Gemessene Abweichung der Schnellformeln vom Feldsolver** (FR-4, εr 4,2, T = 35 µm, H = 0,18 mm wenn nicht anders angegeben):
 
-**Correction note:** 0.4.1 and earlier used a Cohn wide-strip variant with a wrong fringing-capacitance term (`m = 2b/d`, extra division by π). It overestimated Z0 by roughly 24–39 % for common geometries and rejected W/(B−T) ≤ 0.35. Results for stripline from those versions should be recalculated.
+| Fall | Schnellformel − Feldsolver |
+|---|---|
+| Microstrip ohne Maske | +0,3 % |
+| Microstrip mit 10 µm / 25 µm Maske (εr 3,3 / 3,5) | +2,4 % / +4,7 % (Maske fehlt in der Formel) |
+| Diff. Microstrip, S/H 0,8 … 2,8 | −0,3 … +2,1 % |
+| Diff. Microstrip, eng (S/H 0,44) | +5,2 % |
+| Diff. Microstrip mit 25 µm Maske | +10,1 % |
+| Symmetrische Stripline | +0,1 % |
+| Diff. Stripline T = 18 µm, S = 0,15 mm | +4,8 % |
+| Diff. Stripline T = 35 µm, S = 0,10 mm | +12,2 % |
 
-Validation: exact conformal-mapping solution for t→0 (Z0·√εr = 30π·K(k)/K(k′), k = sech(πW/2B)) within 1 %; independent 2D finite-difference Laplace solve within about 2 % for T = 18 µm.
+**Korrektur gegenüber 0.4.2:** Dort stand für die differenzielle Stripline „+0,4 … +3,4 % gegen 2D-FD“. Die Skalierung beider Moden mit dem Dickenfaktor der Einzelleitung erfasst die Kopplung über die Leiterflanken nicht; bei 35 µm Kupfer und engem Abstand liegt Zodd dadurch 4–12 % zu hoch. Bestätigt mit Cohns Formel für dicke Streifen (Gleichtakt stimmt auf < 1 %, Gegentakt weicht ab). Der Referenzwert 53,42 Ω im alten Stripline-Test war ebenfalls ≈ 2 % zu hoch (richtig ≈ 52,2 Ω).
 
-## Differential stripline (since 0.4.2)
+## 3 · Toleranzen
 
-Cohn's exact zero-thickness even/odd solution for edge-coupled symmetric stripline:
+`tolerance()` variiert W, S, G, H (alle Dielektrika bis zur Referenz), T (Signalkupfer) und Dk einzeln um ± ihre Toleranz (Prozent oder µm) auf dem schnellen Gitter, skaliert mit dem Verhältnis normal/schnell der Nennlage, und rechnet danach die zwei ungünstigsten Eckfälle explizit. Annahmen: Schwankungen unabhängig, Impedanz monoton in jeder Größe. RSS = √Σ((Z₊ − Z₋)/2)². Keine statistische Ausbeute.
 
-- ke = tanh(πW/2B)·tanh(π(W+S)/2B), ko = tanh(πW/2B)·coth(π(W+S)/2B)
-- Z(e,o)·√εr = 30π · K(k′)/K(k)
-- Thickness: both modes scaled by the Wheeler single-line ratio Z0(T)/Z0(T→0).
-- Zdiff = 2·Zodd, Zcommon = Zeven/2.
+## 4 · Was nicht gerechnet wird
 
-Against the 2D finite-difference reference: +0.4 … +3.4 % in Zdiff for S/B between 0.19 and 0.72.
+- Dispersion, Leiter- und Dielektrikumsverluste über der Frequenz, Rauheit (Pro-Plan, siehe `docs/FREE-PRO.md`).
+- Ätzflanken, Harzanreicherung, Glasgewebe-Effekt.
+- Stoßstellen, Vias, Übergänge, reale Flächenabdeckung aus dem Layout.
+- Werkstoffwerte sind Eingaben. Für eine Fertigungsvorgabe die Werte mit dem Leiterplattenhersteller abstimmen.
 
-## Differential microstrip
+## Quellen
 
-Treat edge-coupled lines as an empirical correction applied to the calculated single-ended Z0:
-
-- Differential microstrip: `k = 0.48 · exp(−0.96·S/H)`.
-- `Zodd = Z0·(1−k)`, `Zeven = Z0·(1+k)`.
-- `Zdiff = 2·Zodd`, `Zcommon = Zeven/2`.
-
-These coefficients are an IPC-2141A-style fit, not full modal capacitance/field calculation. At tight coupling (S/H < 0.5) a warning indicates greater uncertainty. Likewise, displayed delay is the isolated-trace baseline, **not independent odd/even propagation velocities**.
-
-References: [Coupled microstrip modelling in Qucs](https://qucs.github.io/tech/node77.html), [Analytic line models and differential coupling notes](https://github.com/RFingAdam/lineforge/blob/main/docs/theory/analytical.md). Never infer the actual characteristic impedance of a routed pair without verifying the reference copper coverage and geometry.
-
-## Inverse width design
-
-For a user-selected 10–250 Ω target, sample logarithmically in 0.025–5 mm track width, searching for a valid model range and a bracket that crosses the target. Then bisection determines W. If no valid bracket exists, report an unreachable target; **no made-up output**. Gap S stays fixed during width inversion. Gap-only and joint W/S optimization have been added in v0.4; see below. A dielectric-height optimizer is not provided.
-
-## Tolerance Explorer
-
-A deterministic full factorial corner sweep over **five independent variables** W, H, T, S and εr gives 2⁵=**32 corner evaluations**. The sweep changes selected signal copper T, the dielectric height(s) between signal layer and adjacent reference copper, and those dielectric εr values; width and gap are perturbed in the geometry inputs. It uses user-supplied ± ranges from 0 to 30%. Single-ended modes have 2⁴ = 16 unique corners; differential modes have 2⁵ = 32.
-
-Displays nominal, min and max, not percentage yield. Copper thickness variation here is an input perturbation, **not a simulation of electroless/electrolytic deposition or lamination**. Other manufacturing variables, correlation and temperature are not modelled.
-
-## Explicit future upgrades (not in 0.4)
-
-- 2D electrostatic field solve with adaptive meshing and convergence tests for arbitrary multi-dielectric microstrip/stripline and CPWG; calculate capacitances with and without material to derive Z0 and effective Dk.
-- Differential mode solver separately evaluating odd/even capacitances, propagation velocities and modal asymmetry.
-- Metal edge/etch trapezoids, LPI solder mask, surface roughness and dispersion/loss vs frequency, qualified reference material libraries with provenance and measurement benchmarks.
-- CPWG grounded/unbacked, embedded/offset/broadside coupling, via 3D transition and return path checks from real layout.
-- Independent comparison against a field solver and physical PCB measurement before declaring accuracy suitable for controlled impedance production.
-
-## Beta 0.4 additions: gap inverse, joint geometry and tolerance sensitivities
-
-For differential modes, a reverse gap solve holds W fixed, samples S logarithmically (0.025–5 mm), brackets Zdiff and uses bisection; unreachable targets are explicitly rejected. Joint W/S design is **not mathematically unique** for one impedance target. The default selection rule minimizes `ln(W/Winitial)^2 + ln(S/Sinitial)^2` among candidates meeting Zdiff in the model's supported region. It does not minimize fabrication cost/yield, and no discrete fab grid is enforced.
-
-The new manufacturing tolerance inspector accepts W/H/T/S as percentages or **absolute µm** (converted exactly to mm), Dk as a percentage. It evaluates all 2⁴=16 single-ended or 2⁵=32 differential deterministic corner combinations and separately sweeps each parameter upward/downward with other parameters fixed, ranking the maximum absolute one-at-a-time impedance change. It rejects the entire interval if **any corner** is unsupported; ignoring invalid corners would understate the risk. The results inherit all inaccuracies of the chosen analytic/empirical model.
-
-Other geometries (GCPW, differential GCPW, embedded microstrip, asymmetric stripline) are **visual preview only** in beta 0.4. The calculator refuses a numeric Z result for these until a validated multilayer/CPW field model is available.
-
-For via fence wavelength, clearances, pad/drill and limitations see [Via Fence Method](VIA_FENCE_METHOD.md).
+- E. Hammerstad, Ø. Jensen: „Accurate Models for Microstrip Computer-Aided Design“, IEEE MTT-S 1980; Umsetzung nach [Qucs Technical Papers](https://qucs.github.io/tech/node75.html).
+- S. B. Cohn: „Characteristic Impedance of the Shielded-Strip Transmission Line“, IRE Trans. MTT 1954; „Shielded Coupled-Strip Transmission Line“, IRE Trans. MTT 1955.
+- B. C. Wadell: *Transmission Line Design Handbook*, Artech House 1991, §3.5–3.6 (Wheeler-Stripline, Cohn dicke Streifen).
+- IPC-2141A: *Design Guide for High-Speed Controlled Impedance Circuit Boards* (Kopplungsfaktor diff. Microstrip).

@@ -1,5 +1,7 @@
 # Integration blueprint · SIMONLATION Engineering Platform
 
+> **Stand 0.5 (30.11.2026):** Die Impedanzrechnung ist jetzt im Stackup Studio integriert (2D-Feldsolver, siehe `IMPEDANCE_MODELS.md`). Schnittstellen für Workbench und KI: `API.md`; Free/Pro-Aufteilung: `FREE-PRO.md`. Die folgenden Abschnitte beschreiben das Datenformat (weiter gültig) und den ursprünglichen Plan von 0.3/0.4 (historisch).
+
 ## Audited reference apps (public GitHub state, 18 Nov 2026)
 
 - CADVIEW Studio: https://github.com/simmark/cadview-studio / https://simmark.github.io/cadview-studio/ — three-column dark navy/cyan workspace, object tree, viewport, context inspector, Light/Dark, independent PWA. README describes beta 1.2.1. Its current `index.html` uses a Three.js import map referring to a public CDN; do **not** assume fully offline CAD functionality before bundling the dependencies.
